@@ -1,4 +1,8 @@
 services:
+  postgres:
+    ports:
+      - "127.0.0.1:5432:5432"
+
   order-service:
     build:
       context: .
@@ -11,3 +15,7 @@ services:
 volumes:
   go-mod-cache:
   go-build-cache:
+
+networks:
+  db:
+    internal: false

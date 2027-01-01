@@ -1,0 +1,24 @@
+-- +goose Up
+CREATE TYPE ORDER_STATUS AS ENUM (
+    'REGISTERED',
+    'PAID',
+    'READY_FOR_PICKUP',
+    'COMPLETED',
+    'CANCELLATION_PENDING',
+    'CANCELLED'
+);
+
+CREATE TABLE orders (
+    id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    pickup_point_id BIGINT NOT NULL,
+    status ORDER_STATUS NOT NULL DEFAULT 'REGISTERED',
+    delivery_date DATE NOT NULL,
+    pickup_code TEXT,
+    storage_location TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- +goose Down
+DROP TABLE orders;
+DROP TYPE ORDER_STATUS;
