@@ -2,13 +2,12 @@
 
 Владеет заказами и их жизненным циклом.
 
-## Разработка (после реализации Makefile)
+## Разработка ()
 ```bash
-cp .env.example .env
-make infra-up
-make migrate-up
-make run
-make test
+docker compose \
+  -f compose.yaml \
+  -f compose.dev.yaml \
+  up -d --build
 ```
 
 ## Структура

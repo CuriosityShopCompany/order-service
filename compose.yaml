@@ -1,0 +1,118 @@
+name: order-service
+x-db: &db
+  DB_HOST: postgres
+  DB_PORT: "5432"
+  DB_SSLMODE: disable
+
+x-order-db: &order-db
+  <<: *db
+  DB_NAME: ${ORDER_DB_NAME:?Required}
+  DB_USER: ${ORDER_DB_USER:?Required}
+  DB_PASSWORD: ${ORDER_DB_PASSWORD:?Required}
+
+x-app-env: &app-env
+  HTTP_PORT: "8080"
+  GRPC_PORT: "50051"
+  METRICS_PORT: "9090"
+  METRICS_ENABLED: "true"
+  KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+
+x-app: &app
+  restart: unless-stopped
+  stop_grace_period: 30s
+  networks: [shop, db, kafka]
+  depends_on:
+    postgres:
+      condition: service_healthy
+    kafka-init:
+      condition: service_completed_successfully
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?Required}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Required}
+      POSTGRES_DB: ${POSTGRES_DB:?Required}
+
+      ORDER_DB_NAME: ${ORDER_DB_NAME:?Required}
+      ORDER_DB_USER: ${ORDER_DB_USER:?Required}
+      ORDER_DB_PASSWORD: ${ORDER_DB_PASSWORD:?Required}
+    volumes:
+      - postgres_data:/var/lib/postgresql
+      - ./infra/postgres/init.sh:/docker-entrypoint-initdb.d/init.sh:ro
+    networks: [db]
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -h 127.0.0.1 -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 15s
+
+  kafka:
+    image: apache/kafka:4.1.2
+    restart: unless-stopped
+    env_file: [./infra/kafka/kafka.env]
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+    networks: [kafka]
+    healthcheck:
+      test: [CMD-SHELL, '/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list']
+      interval: 10s
+      timeout: 10s
+      retries: 12
+      start_period: 30s
+
+  kafka-init:
+    image: apache/kafka:4.1.2
+    restart: "no"
+    entrypoint: [/bin/sh, /init.sh]
+    environment:
+      KAFKA_ORDER_TOPIC: ${KAFKA_ORDER_TOPIC:?Required}
+      KAFKA_LOGISTICS_TOPIC: ${KAFKA_LOGISTICS_TOPIC:?Required}
+      KAFKA_PICKUP_TOPIC: ${KAFKA_PICKUP_TOPIC:?Required}
+      KAFKA_TOPIC_PARTITIONS: ${KAFKA_TOPIC_PARTITIONS:-3}
+    volumes:
+      - ./infra/kafka/init.sh:/init.sh:ro
+    depends_on:
+      kafka:
+        condition: service_healthy
+    networks: [kafka]
+
+  order-service:
+    <<: *app
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      <<: [*order-db, *app-env]
+      KAFKA_GROUP_ID: ${KAFKA_ORDER_GROUP:?Required}
+      KAFKA_PRODUCE_TOPIC: ${KAFKA_ORDER_TOPIC:?Required}
+      KAFKA_CONSUME_TOPICS: ${KAFKA_LOGISTICS_TOPIC:?Required},${KAFKA_PICKUP_TOPIC:?Required}
+
+  nginx:
+    image: nginx:alpine
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${HTTP_HOST_PORT:-8080}:80"
+    volumes:
+      - ./infra/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+    networks: [shop]
+    healthcheck:
+      test: [CMD-SHELL, 'wget -q -O /dev/null http://127.0.0.1/health']
+      interval: 10s
+      timeout: 3s
+      retries: 3
+
+volumes:
+  postgres_data:
+  kafka_data:
+
+networks:
+  shop:
+    driver: bridge
+  db:
+    internal: true
+  kafka:
+    internal: true
